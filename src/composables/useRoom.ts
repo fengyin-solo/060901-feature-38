@@ -9,11 +9,49 @@ import {
 } from '@/utils/helpers'
 import { AVATAR_EMOJIS } from '@/types'
 
+export interface JoinResult {
+  room: Room
+  originalName: string
+  finalName: string
+  wasNameModified: boolean
+}
+
+function resolveDuplicateName(baseName: string, existingNames: string[]): string {
+  const pattern = new RegExp(`^${escapeRegExp(baseName)}(?:\\((\\d+)\\))?$`)
+  const usedNumbers: number[] = []
+  
+  for (const name of existingNames) {
+    const match = name.match(pattern)
+    if (match) {
+      const num = match[1] ? parseInt(match[1], 10) : 1
+      usedNumbers.push(num)
+    }
+  }
+  
+  if (usedNumbers.length === 0) {
+    return baseName
+  }
+  
+  usedNumbers.sort((a, b) => a - b)
+  const maxNum = usedNumbers[usedNumbers.length - 1]
+  
+  if (!usedNumbers.includes(1)) {
+    return baseName
+  }
+  
+  return `${baseName}(${maxNum + 1})`
+}
+
+function escapeRegExp(str: string): string {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
 export function useRoom() {
   const rooms = ref<Room[]>([])
   const currentRoom = ref<Room | null>(null)
   const loading = ref(false)
   const error = ref<string | null>(null)
+  const lastJoinResult = ref<JoinResult | null>(null)
 
   const loadRooms = () => {
     rooms.value = getRooms()
@@ -50,23 +88,35 @@ export function useRoom() {
     return room
   }
 
-  const joinRoomByCode = (code: string, memberName: string): Room | null => {
+  const joinRoomByCode = (code: string, memberName: string): JoinResult | null => {
+    lastJoinResult.value = null
     const room = getRoomByCode(code.toUpperCase())
     if (!room) {
       error.value = '房间不存在'
       return null
     }
     
-    const existingMember = room.members.find(m => m.name === memberName)
+    const trimmedName = memberName.trim()
+    const existingNames = room.members.map(m => m.name)
+    const finalName = resolveDuplicateName(trimmedName, existingNames)
+    const wasNameModified = finalName !== trimmedName
+    
+    const existingMember = room.members.find(m => m.name === finalName)
     if (existingMember) {
       currentRoom.value = room
-      return room
+      lastJoinResult.value = {
+        room,
+        originalName: trimmedName,
+        finalName,
+        wasNameModified
+      }
+      return lastJoinResult.value
     }
     
     const newMember: Member = {
       id: generateId(),
       roomId: room.id,
-      name: memberName,
+      name: finalName,
       avatar: getRandomItem(AVATAR_EMOJIS),
       isHost: false
     }
@@ -75,7 +125,14 @@ export function useRoom() {
     saveRoom(room)
     loadRooms()
     currentRoom.value = room
-    return room
+    
+    lastJoinResult.value = {
+      room,
+      originalName: trimmedName,
+      finalName,
+      wasNameModified
+    }
+    return lastJoinResult.value
   }
 
   const loadRoom = (id: string): boolean => {
@@ -212,6 +269,7 @@ export function useRoom() {
     loading,
     error,
     activeRooms,
+    lastJoinResult,
     loadRooms,
     createRoom,
     joinRoomByCode,

@@ -12,11 +12,13 @@ const { checkAndCleanExpiredRooms } = useExpire()
 
 const showCreateModal = ref(false)
 const showJoinModal = ref(false)
+const showNameConflictModal = ref(false)
 const roomName = ref('')
 const hostName = ref('')
 const joinCode = ref('')
 const joinName = ref('')
 const copySuccess = ref(false)
+const conflictInfo = ref<{ originalName: string; finalName: string; roomId: string } | null>(null)
 
 onMounted(() => {
   loadRooms()
@@ -42,11 +44,36 @@ const handleCreateRoom = () => {
 const handleJoinRoom = () => {
   if (!joinCode.value.trim() || !joinName.value.trim()) return
   
-  const room = joinRoomByCode(joinCode.value.trim(), joinName.value.trim())
-  if (room) {
-    showJoinModal.value = false
-    router.push(`/room/${room.id}`)
+  const result = joinRoomByCode(joinCode.value.trim(), joinName.value.trim())
+  if (result) {
+    if (result.wasNameModified) {
+      conflictInfo.value = {
+        originalName: result.originalName,
+        finalName: result.finalName,
+        roomId: result.room.id
+      }
+      showJoinModal.value = false
+      showNameConflictModal.value = true
+    } else {
+      showJoinModal.value = false
+      router.push(`/room/${result.room.id}`)
+    }
   }
+}
+
+const confirmNameConflictAndGo = () => {
+  if (conflictInfo.value) {
+    const roomId = conflictInfo.value.roomId
+    conflictInfo.value = null
+    showNameConflictModal.value = false
+    router.push(`/room/${roomId}`)
+  }
+}
+
+const cancelNameConflict = () => {
+  conflictInfo.value = null
+  showNameConflictModal.value = false
+  showJoinModal.value = true
 }
 
 const goToRoom = (roomId: string) => {
@@ -56,11 +83,13 @@ const goToRoom = (roomId: string) => {
 const closeModals = () => {
   showCreateModal.value = false
   showJoinModal.value = false
+  showNameConflictModal.value = false
   error.value = null
   roomName.value = ''
   hostName.value = ''
   joinCode.value = ''
   joinName.value = ''
+  conflictInfo.value = null
 }
 </script>
 
@@ -258,6 +287,47 @@ const closeModals = () => {
               加入
             </button>
           </div>
+        </div>
+      </div>
+    </div>
+
+    <div 
+      v-if="showNameConflictModal && conflictInfo"
+      class="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4"
+      @click.self="closeModals"
+    >
+      <div class="bg-white rounded-3xl p-8 w-full max-w-md shadow-2xl text-center">
+        <div class="text-6xl mb-4">⚠️</div>
+        <h2 class="text-2xl font-bold text-gray-800 mb-4">
+          昵称已被占用
+        </h2>
+        <p class="text-gray-600 mb-4">
+          房间里已经有叫 <span class="font-bold text-purple-600">「{{ conflictInfo.originalName }}」</span> 的小伙伴啦～
+        </p>
+        <div class="bg-purple-50 rounded-2xl p-4 mb-6">
+          <p class="text-sm text-gray-500 mb-2">为了轮流时大家能分清：</p>
+          <p class="text-lg">
+            <span class="text-gray-400 line-through">{{ conflictInfo.originalName }}</span>
+            <span class="mx-2 text-gray-400">→</span>
+            <span class="font-bold text-purple-600">{{ conflictInfo.finalName }}</span>
+          </p>
+        </div>
+        <p class="text-sm text-gray-500 mb-6">
+          进入房间后你会以 <span class="font-medium">{{ conflictInfo.finalName }}</span> 的身份参与游戏哦！
+        </p>
+        <div class="flex gap-3">
+          <button 
+            class="flex-1 px-6 py-3 bg-gray-100 text-gray-600 rounded-xl font-medium hover:bg-gray-200 transition-colors"
+            @click="cancelNameConflict"
+          >
+            换个昵称
+          </button>
+          <button 
+            class="flex-1 px-6 py-3 bg-gradient-to-r from-purple-500 to-pink-500 text-white rounded-xl font-medium hover:opacity-90 transition-opacity"
+            @click="confirmNameConflictAndGo"
+          >
+            就用这个
+          </button>
         </div>
       </div>
     </div>
